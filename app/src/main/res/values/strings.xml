@@ -1,6 +1,12 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Szron Alert</string>
     <string name="widget_description">Ostrzeżenia Szron – min. temperatura w nocy</string>
+    <string name="welcome_subtitle">Szron Alert pomaga zadbać o auto i ogród.</string>
+    <string name="welcome_whats_new">Co nowego</string>
+    <string name="welcome_update_free">Wszystkie funkcje są teraz dostępne bez opłat.</string>
+    <string name="welcome_update_features">Prognozy, historia, trendy i narzędzia ogrodowe w jednym miejscu.</string>
+    <string name="welcome_update_stability">Usprawniliśmy działanie i poprawiliśmy stabilność aplikacji.</string>
+    <string name="welcome_continue">Przejdź do aplikacji</string>
 
     <!-- Tab Bar -->
     <string name="tab_home">Główna</string>

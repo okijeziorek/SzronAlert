@@ -1,6 +1,12 @@
 <resources>
     <string name="app_name">FrostAlert</string>
     <string name="widget_description">Frost warnings – night min temperature</string>
+    <string name="welcome_subtitle">FrostAlert helps you care for your car and garden.</string>
+    <string name="welcome_whats_new">What’s new</string>
+    <string name="welcome_update_free">Every feature is now available for free.</string>
+    <string name="welcome_update_features">Forecasts, history, trends, and garden tools in one place.</string>
+    <string name="welcome_update_stability">We improved performance and app stability.</string>
+    <string name="welcome_continue">Continue to the app</string>
 
     <!-- Tab Bar -->
     <string name="tab_home">Home</string>

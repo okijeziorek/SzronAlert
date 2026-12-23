@@ -76,6 +76,12 @@ fun MainScreen(initialTab: Int = 0) {
     val isOnline by networkMonitor.isOnline.collectAsState(initial = true)
     val settingsViewModel: SettingsViewModel = hiltViewModel()
     val isPro by settingsViewModel.isPro.collectAsState()
+    var showWelcome by remember {
+        mutableStateOf(
+            !context.getSharedPreferences("welcome", android.content.Context.MODE_PRIVATE)
+                .getBoolean("shown_v1_3", false)
+        )
+    }
     val tabs = remember { buildMainTabs(BuildConfig.DEBUG) }
     val navTabs = remember(tabs) { bottomNavTabs(tabs, BuildConfig.DEBUG) }
 
@@ -106,6 +112,17 @@ fun MainScreen(initialTab: Int = 0) {
         if (pagerState.currentPage != initialTab) {
             pagerState.animateScrollToPage(initialTab)
         }
+    }
+
+    if (showWelcome) {
+        WelcomeChangelogScreen(
+            onContinue = {
+                context.getSharedPreferences("welcome", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("shown_v1_3", true).apply()
+                showWelcome = false
+            }
+        )
+        return
     }
 
     Box(
