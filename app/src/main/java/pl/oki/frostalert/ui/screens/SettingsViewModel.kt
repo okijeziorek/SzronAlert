@@ -44,17 +44,9 @@ class SettingsViewModel @Inject constructor(
             initialValue = null
         )
 
-    /** `true` when the user has an active PRO purchase OR the debug override is enabled. */
-    val isPro: StateFlow<Boolean> = combine(
-        billingManager.isPro,
-        settingsRepository.userPreferencesFlow
-    ) { billingPro, prefs ->
-        billingPro || (prefs?.isProForced == true)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = false
-    )
+    /** All app features are free; every user receives PRO access. */
+    val isPro: StateFlow<Boolean> =
+        kotlinx.coroutines.flow.MutableStateFlow(true)
 
     /** Emits the last billing error message, or `null` when there is no error. */
     val purchaseError: StateFlow<String?> = billingManager.purchaseError
