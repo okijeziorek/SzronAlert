@@ -106,6 +106,7 @@ class LocationRepository(private val context: Context, private val settingsDataS
         // Compute risk for current location — reuse pre-fetched data when available
         val currentRiskData = if (currentWeather != null) {
             computeRiskFromWeather(currentWeather, currentLocation.latitude, currentLocation.longitude, userPrefs)
+                ?: return GeofencingResult.Error("Brak kompletnych danych godzinowych dla nocy")
         } else {
             // Fallback: fetch weather (counts against rate limit)
             if (!rateLimiter.tryAcquire()) {
@@ -169,24 +170,19 @@ class LocationRepository(private val context: Context, private val settingsDataS
         lat: Double,
         lon: Double,
         userPrefs: pl.oki.frostalert.data.local.UserPreferences
-    ): FrostRiskData {
-        val minTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-        val hasRisk = WeatherCalculations.hasFrostRisk(
-            temp = minTemp,
-            humidity = weather.current.humidity,
-            precip = weather.current.precipitation,
-            weatherCode = weather.current.weatherCode,
+    ): FrostRiskData? {
+        val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+            hourly = weather.hourly,
             tempThreshold = if (userPrefs.isAutoModeEnabled) 1.0 else userPrefs.tempThreshold,
             humidityThreshold = userPrefs.humidityThreshold.toDouble(),
             precipitationThreshold = userPrefs.precipitationThreshold,
             sensitivity = userPrefs.sensitivity,
-            windSpeed = weather.current.windSpeed,
             appMode = userPrefs.appMode
-        )
-        val riskLevel = WeatherCalculations.calculateRiskLevel(hasRisk, minTemp)
+        ) ?: return null
+        val riskLevel = WeatherCalculations.calculateRiskLevel(nightRisk.hasRisk, nightRisk.minTemp)
         return FrostRiskData(
-            minTemp = minTemp,
-            hasRisk = hasRisk,
+            minTemp = nightRisk.minTemp,
+            hasRisk = nightRisk.hasRisk,
             riskLevel = riskLevel,
             locationName = getLocationName(lat, lon)
         )
@@ -200,7 +196,13 @@ class LocationRepository(private val context: Context, private val settingsDataS
             val weatherResult = OpenMeteoApi.getWeather(lat, lon)
             when (weatherResult) {
                 is AppResult.Success -> {
-                    AppResult.Success(computeRiskFromWeather(weatherResult.data, lat, lon, userPrefs))
+                    val risk = computeRiskFromWeather(weatherResult.data, lat, lon, userPrefs)
+                        ?: return AppResult.Error(
+                            pl.oki.frostalert.utils.AppError.NetworkError(
+                                "Brak kompletnych danych godzinowych dla nocy"
+                            )
+                        )
+                    AppResult.Success(risk)
                 }
                 is AppResult.Error -> weatherResult
             }

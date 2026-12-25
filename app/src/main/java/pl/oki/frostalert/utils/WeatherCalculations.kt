@@ -14,6 +14,25 @@ import java.util.Locale
 object WeatherCalculations {
 
     private const val TAG = "WeatherCalculations"
+
+    data class NightFrostRisk(
+        val minTemp: Double,
+        val hasRisk: Boolean,
+        val frostProbability: Int,
+        val temperature: Double,
+        val humidity: Double,
+        val precipitation: Double,
+        val weatherCode: Int,
+        val windSpeed: Double
+    )
+
+    private data class HourlyWeather(
+        val temperature: Double,
+        val humidity: Double,
+        val precipitation: Double,
+        val weatherCode: Int,
+        val windSpeed: Double
+    )
     
     fun calculateDewPoint(temp: Double, humidity: Double): Double {
         if (humidity <= 0.0 || humidity > 100.0) {
@@ -210,50 +229,120 @@ object WeatherCalculations {
         }
     }
 
-    fun getNightMinTemp(hourly: HourlyForecast, referenceTime: Long = System.currentTimeMillis()): Double {
-        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
-        val calendar = Calendar.getInstance().apply { timeInMillis = referenceTime }
-        val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-        
-        val startCalendar = Calendar.getInstance().apply { timeInMillis = referenceTime }
-        if (currentHour >= 8) {
-            startCalendar.set(Calendar.HOUR_OF_DAY, 20)
-            startCalendar.set(Calendar.MINUTE, 0)
-        } else {
-            startCalendar.add(Calendar.DAY_OF_YEAR, -1)
-            startCalendar.set(Calendar.HOUR_OF_DAY, 20)
-            startCalendar.set(Calendar.MINUTE, 0)
-        }
-        startCalendar.set(Calendar.SECOND, 0)
-        startCalendar.set(Calendar.MILLISECOND, 0)
-        
-        val endCalendar = Calendar.getInstance().apply { timeInMillis = startCalendar.timeInMillis }
-        endCalendar.add(Calendar.HOUR_OF_DAY, 12) 
-        
-        val startTime = startCalendar.timeInMillis
-        val endTime = endCalendar.timeInMillis
+    fun getNightMinTemp(hourly: HourlyForecast, referenceTime: Long = System.currentTimeMillis()): Double? {
+        return nightIndices(hourly, referenceTime)
+            .mapNotNull { index -> hourly.temperature.getOrNull(index) }
+            .minOrNull()
+    }
 
-        val nightTemps = mutableListOf<Double>()
-        hourly.time.forEachIndexed { index, timeStr ->
-            try {
-                if (index >= hourly.temperature.size) return@forEachIndexed
-                val temp = hourly.temperature[index] ?: return@forEachIndexed
-                val time = sdf.parse(timeStr)?.time ?: 0L
-                if (time in startTime..endTime) {
-                    nightTemps.add(temp)
-                }
+    fun evaluateNightFrostRisk(
+        hourly: HourlyForecast,
+        tempThreshold: Double,
+        humidityThreshold: Double,
+        precipitationThreshold: Double,
+        sensitivity: Double = 1.0,
+        appMode: Int = 0,
+        temperatureAdjustment: Double = 0.0,
+        referenceTime: Long = System.currentTimeMillis()
+    ): NightFrostRisk? {
+        val indices = nightIndices(hourly, referenceTime)
+        val minTemp = indices.mapNotNull { index -> hourly.temperature.getOrNull(index) }
+            .minOrNull() ?: return null
+        val nightWeather = indices.mapNotNull { index ->
+            val temperature = hourly.temperature.getOrNull(index) ?: return@mapNotNull null
+            val humidity = hourly.humidity.getOrNull(index) ?: return@mapNotNull null
+            val precipitation = hourly.precipitation.getOrNull(index) ?: return@mapNotNull null
+            val weatherCode = hourly.weatherCode.getOrNull(index) ?: return@mapNotNull null
+            val windSpeed = hourly.windSpeed.getOrNull(index) ?: return@mapNotNull null
+            HourlyWeather(
+                temperature = temperature + temperatureAdjustment,
+                humidity = humidity,
+                precipitation = precipitation,
+                weatherCode = weatherCode,
+                windSpeed = windSpeed
+            )
+        }
+        if (nightWeather.isEmpty()) return null
+
+        val highestProbabilityHour = nightWeather.maxBy { hour ->
+            calculateFrostProbability(
+                temp = hour.temperature,
+                humidity = hour.humidity,
+                precip = hour.precipitation,
+                weatherCode = hour.weatherCode,
+                tempThreshold = tempThreshold,
+                humidityThreshold = humidityThreshold,
+                precipitationThreshold = precipitationThreshold,
+                sensitivity = sensitivity,
+                windSpeed = hour.windSpeed,
+                appMode = appMode
+            )
+        }
+        val riskHour = nightWeather.firstOrNull { hour ->
+            hasFrostRisk(
+                temp = hour.temperature,
+                humidity = hour.humidity,
+                precip = hour.precipitation,
+                weatherCode = hour.weatherCode,
+                tempThreshold = tempThreshold,
+                humidityThreshold = humidityThreshold,
+                precipitationThreshold = precipitationThreshold,
+                sensitivity = sensitivity,
+                windSpeed = hour.windSpeed,
+                appMode = appMode
+            )
+        }
+        val representativeHour = riskHour ?: highestProbabilityHour
+        return NightFrostRisk(
+            minTemp = minTemp + temperatureAdjustment,
+            hasRisk = riskHour != null,
+            frostProbability = calculateFrostProbability(
+                temp = highestProbabilityHour.temperature,
+                humidity = highestProbabilityHour.humidity,
+                precip = highestProbabilityHour.precipitation,
+                weatherCode = highestProbabilityHour.weatherCode,
+                tempThreshold = tempThreshold,
+                humidityThreshold = humidityThreshold,
+                precipitationThreshold = precipitationThreshold,
+                sensitivity = sensitivity,
+                windSpeed = highestProbabilityHour.windSpeed,
+                appMode = appMode
+            ),
+            temperature = representativeHour.temperature,
+            humidity = representativeHour.humidity,
+            precipitation = representativeHour.precipitation,
+            weatherCode = representativeHour.weatherCode,
+            windSpeed = representativeHour.windSpeed
+        )
+    }
+
+    private fun nightIndices(hourly: HourlyForecast, referenceTime: Long): List<Int> {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+        val now = Calendar.getInstance().apply { timeInMillis = referenceTime }
+        val start = Calendar.getInstance().apply {
+            timeInMillis = referenceTime
+            if (now.get(Calendar.HOUR_OF_DAY) < 8) add(Calendar.DAY_OF_YEAR, -1)
+            set(Calendar.HOUR_OF_DAY, 20)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val end = Calendar.getInstance().apply {
+            timeInMillis = start.timeInMillis
+            add(Calendar.HOUR_OF_DAY, 12)
+        }
+        val startTime = start.timeInMillis
+        val endTime = end.timeInMillis
+
+        return hourly.time.indices.filter { index ->
+            val time = try {
+                sdf.parse(hourly.time[index])?.time
             } catch (e: Exception) {
                 Log.w(TAG, "Error parsing time entry at index $index: ${e.message}")
+                null
             }
+            time != null && time in startTime..endTime
         }
-        
-        val fallback = hourly.temperature.take(12).filterNotNull().minOrNull()
-        if (fallback == null) {
-            Log.w(TAG, "getNightMinTemp: no temperature data available in forecast, returning 0.0")
-        } else if (nightTemps.isEmpty()) {
-            Log.w(TAG, "getNightMinTemp: no data in night window, using first 12 hours fallback=$fallback")
-        }
-        return nightTemps.minOrNull() ?: fallback ?: 0.0
     }
 
     fun calculateSeasonStats(records: List<TemperatureRecord>): Pair<Int, Double> {

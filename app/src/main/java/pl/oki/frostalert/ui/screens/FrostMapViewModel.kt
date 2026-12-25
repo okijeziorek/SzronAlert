@@ -67,11 +67,24 @@ class FrostMapViewModel @Inject constructor(
                 val result = OpenMeteoApi.getWeather(centerLat, centerLon)
                 if (result is AppResult.Success) {
                     val weather = result.data
-                    val baseMinTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-                    val baseHumidity = weather.current.humidity
-                    val basePrecip = weather.current.precipitation
-                    val baseWeatherCode = weather.current.weatherCode
-                    val baseWindSpeed = weather.current.windSpeed
+                    val tempThreshold = if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold
+                    val humidityThreshold = if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble()
+                    val precipitationThreshold = if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold
+                    if (WeatherCalculations.evaluateNightFrostRisk(
+                            hourly = weather.hourly,
+                            tempThreshold = tempThreshold,
+                            humidityThreshold = humidityThreshold,
+                            precipitationThreshold = precipitationThreshold,
+                            sensitivity = prefs.sensitivity,
+                            appMode = prefs.appMode
+                        ) == null
+                    ) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = context.getString(R.string.home_pull_to_refresh)
+                        )
+                        return@launch
+                    }
 
                     val gridSize = 7
                     val halfGrid = gridSize / 2
@@ -88,22 +101,26 @@ class FrostMapViewModel @Inject constructor(
                             // Synthetic spatial variation: approximates microclimate differences
                             // using position-based sine wave (±1.5°C) plus distance scaling (+0.15°C/cell)
                             val tempVariation = (kotlin.math.sin(lat * 10 + lon * 10) * 1.5) + (distanceFromCenter * 0.15)
-                            val adjustedMinTemp = baseMinTemp + tempVariation
-
-                            val probability = WeatherCalculations.calculateFrostProbability(
-                                temp = adjustedMinTemp,
-                                humidity = baseHumidity,
-                                precip = basePrecip,
-                                weatherCode = baseWeatherCode,
-                                tempThreshold = if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
-                                humidityThreshold = if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
-                                precipitationThreshold = if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
+                            val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+                                hourly = weather.hourly,
+                                tempThreshold = tempThreshold,
+                                humidityThreshold = humidityThreshold,
+                                precipitationThreshold = precipitationThreshold,
                                 sensitivity = prefs.sensitivity,
-                                windSpeed = baseWindSpeed,
-                                appMode = prefs.appMode
+                                appMode = prefs.appMode,
+                                temperatureAdjustment = tempVariation
                             )
 
-                            points.add(MapGridPoint(row, col, lat, lon, probability, adjustedMinTemp))
+                            if (nightRisk != null) {
+                                points.add(MapGridPoint(
+                                    row,
+                                    col,
+                                    lat,
+                                    lon,
+                                    nightRisk.frostProbability,
+                                    nightRisk.minTemp
+                                ))
+                            }
                         }
                     }
 

@@ -233,7 +233,7 @@ fun WeatherSuccessContent(
                             hasRisk = state.hasFrostRisk,
                             frostProbability = state.frostProbability,
                             warningMessage = state.warningMessage,
-                            windSpeed = state.weather.current.windSpeed,
+                            windSpeed = state.nightWindSpeed,
                             isGarden = isGarden
                         )
                         if (isGarden && state.hasFrostRisk) {
