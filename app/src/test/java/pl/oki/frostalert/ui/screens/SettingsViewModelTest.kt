@@ -132,6 +132,37 @@ class SettingsViewModelTest {
         verify(repository).updateSensitivity(1.5)
     }
 
+    @Test
+    fun `selectGpsLocation disables manual mode and selects automatic location`() = runTest(testDispatcher) {
+        viewModel.selectGpsLocation()
+        advanceUntilIdle()
+
+        verify(repository).updateLocationSelection(0, false, 52.2297, 21.0122, "Warszawa")
+    }
+
+    @Test
+    fun `selectSavedLocation disables manual mode and stores selected id`() = runTest(testDispatcher) {
+        val location = pl.oki.frostalert.data.local.SavedLocation(
+            id = 3,
+            name = "Kraków",
+            latitude = 50.0647,
+            longitude = 19.9450
+        )
+
+        viewModel.selectSavedLocation(location)
+        advanceUntilIdle()
+
+        verify(repository).updateLocationSelection(3, false, 52.2297, 21.0122, "Warszawa")
+    }
+
+    @Test
+    fun `enabling manual location clears any saved location selection`() = runTest(testDispatcher) {
+        viewModel.updateManualLocation(true, 50.0, 20.0, "Test")
+        advanceUntilIdle()
+
+        verify(repository).updateLocationSelection(0, true, 50.0, 20.0, "Test")
+    }
+
     // ── Morning Brief ─────────────────────────────────────────────────────────
 
     @Test

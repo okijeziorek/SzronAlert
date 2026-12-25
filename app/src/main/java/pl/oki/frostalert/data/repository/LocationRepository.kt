@@ -1,6 +1,7 @@
 package pl.oki.frostalert.data.repository
 
 import android.annotation.SuppressLint
+import android.Manifest
 import android.content.Context
 import android.location.Location
 import android.util.Log
@@ -10,6 +11,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import pl.oki.frostalert.data.local.SettingsDataStore
+import pl.oki.frostalert.data.local.SavedLocationDao
 import pl.oki.frostalert.data.remote.OpenMeteoApi
 import pl.oki.frostalert.data.remote.WeatherResponse
 import pl.oki.frostalert.utils.AppResult
@@ -17,7 +19,11 @@ import pl.oki.frostalert.utils.GeofenceRateLimiter
 import pl.oki.frostalert.utils.WeatherCalculations
 import kotlin.coroutines.resume
 
-class LocationRepository(private val context: Context, private val settingsDataStore: SettingsDataStore) {
+class LocationRepository(
+    private val context: Context,
+    private val settingsDataStore: SettingsDataStore,
+    private val savedLocationDao: SavedLocationDao
+) {
 
     companion object {
         private const val TAG = "LocationRepository"
@@ -37,7 +43,19 @@ class LocationRepository(private val context: Context, private val settingsDataS
 
     suspend fun getEffectiveLocation(): Location? {
         val prefs = settingsDataStore.userPreferencesFlow.first()
-        
+
+        if (prefs.activeLocationId > 0) {
+            val savedLocation = savedLocationDao.getById(prefs.activeLocationId)
+            if (savedLocation == null) {
+                Log.w(TAG, "Selected saved location ${prefs.activeLocationId} no longer exists")
+                return null
+            }
+            return Location("saved").apply {
+                latitude = savedLocation.latitude
+                longitude = savedLocation.longitude
+            }
+        }
+
         return if (prefs.isManualLocationEnabled) {
             val lat = prefs.manualLatitude
             val lon = prefs.manualLongitude
@@ -56,29 +74,42 @@ class LocationRepository(private val context: Context, private val settingsDataS
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun getCurrentGpsLocation(): Location? {
+    suspend fun getCurrentGpsLocation(): Location? {
+        val hasLocationPermission =
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasLocationPermission) {
+            Log.w(TAG, "Location permission missing while requesting GPS location")
+            return null
+        }
+
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-        
-        return suspendCancellableCoroutine { continuation ->
-            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                if (location != null && (System.currentTimeMillis() - location.time) < LOCATION_MAX_AGE_MS) {
-                    continuation.resume(location)
-                } else {
-                    val cts = CancellationTokenSource()
-                    continuation.invokeOnCancellation { cts.cancel() }
-                    fusedLocationClient.getCurrentLocation(
-                        Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-                        cts.token
-                    ).addOnSuccessListener { freshLocation ->
-                        continuation.resume(freshLocation)
-                    }.addOnFailureListener {
-                        cts.cancel()
-                        continuation.resume(null)
+
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                    if (location != null && (System.currentTimeMillis() - location.time) < LOCATION_MAX_AGE_MS) {
+                        continuation.resume(location)
+                    } else {
+                        val cts = CancellationTokenSource()
+                        continuation.invokeOnCancellation { cts.cancel() }
+                        fusedLocationClient.getCurrentLocation(
+                            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                            cts.token
+                        ).addOnSuccessListener { freshLocation ->
+                            continuation.resume(freshLocation)
+                        }.addOnFailureListener {
+                            cts.cancel()
+                            continuation.resume(null)
+                        }
                     }
+                }.addOnFailureListener {
+                    continuation.resume(null)
                 }
-            }.addOnFailureListener {
-                continuation.resume(null)
             }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Location permission missing while requesting GPS location", e)
+            null
         }
     }
 

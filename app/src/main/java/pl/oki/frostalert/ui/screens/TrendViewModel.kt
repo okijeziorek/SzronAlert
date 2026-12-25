@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import pl.oki.frostalert.R
 import pl.oki.frostalert.data.local.TemperatureDao
-import pl.oki.frostalert.data.local.SettingsDataStore
 import pl.oki.frostalert.data.remote.OpenMeteoApi
+import pl.oki.frostalert.data.repository.LocationRepository
 import pl.oki.frostalert.utils.AppResult
 import pl.oki.frostalert.utils.TrendCalculations
 import javax.inject.Inject
@@ -42,7 +42,7 @@ data class ExtendedTrendUiState(
 class TrendViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val temperatureDao: TemperatureDao,
-    private val settingsDataStore: SettingsDataStore
+    private val locationRepository: LocationRepository
 ) : ViewModel() {
 
     // Stan dla przyszłego trendu
@@ -72,14 +72,14 @@ class TrendViewModel @Inject constructor(
             initialValue = TrendUiState(isLoading = true)
         )
 
-    /**
-     * Ładuje przyszły trend na podstawie współrzędnych
-     */
-    fun loadFutureTrend(latitude: Double, longitude: Double) {
+    /** Ładuje przyszły trend dla wybranej lokalizacji. */
+    fun loadFutureTrend() {
         _futureTrendState.value = FutureTrendUiState(isLoading = true)
         viewModelScope.launch {
             try {
-                val weatherResult = OpenMeteoApi.getWeather(latitude, longitude)
+                val location = locationRepository.getEffectiveLocation()
+                    ?: throw IllegalStateException(context.getString(R.string.error_location_unavailable))
+                val weatherResult = OpenMeteoApi.getWeather(location.latitude, location.longitude)
                 when (weatherResult) {
                     is AppResult.Success -> {
                         val futureStats = TrendCalculations.calculateFutureWeeklyTrend(weatherResult.data, context = context)
@@ -99,14 +99,14 @@ class TrendViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Ładuje rozszerzony trend 14-dniowy na podstawie współrzędnych
-     */
-    fun loadExtendedForecast(latitude: Double, longitude: Double) {
+    /** Ładuje rozszerzony trend 14-dniowy dla wybranej lokalizacji. */
+    fun loadExtendedForecast() {
         _extendedTrendState.value = ExtendedTrendUiState(isLoading = true)
         viewModelScope.launch {
             try {
-                val weatherResult = OpenMeteoApi.getWeather(latitude, longitude)
+                val location = locationRepository.getEffectiveLocation()
+                    ?: throw IllegalStateException(context.getString(R.string.error_location_unavailable))
+                val weatherResult = OpenMeteoApi.getWeather(location.latitude, location.longitude)
                 when (weatherResult) {
                     is AppResult.Success -> {
                         val stats = TrendCalculations.calculateExtendedTrend(weatherResult.data, context = context)

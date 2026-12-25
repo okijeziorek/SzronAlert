@@ -155,6 +155,15 @@ class HomeViewModel @Inject constructor(
 
     init {
         refreshData()
+        viewModelScope.launch {
+            settingsDataStore.userPreferencesFlow
+                .map { it.activeLocationId to it.isManualLocationEnabled }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    refreshData()
+                }
+        }
     }
 
     fun refreshData() {
@@ -310,8 +319,27 @@ class HomeViewModel @Inject constructor(
 
     fun switchLocation(locationId: Int) {
         viewModelScope.launch {
-            settingsDataStore.updateActiveLocationId(locationId)
-            refreshData()
+            val prefs = settingsDataStore.userPreferencesFlow.first()
+            settingsDataStore.updateLocationSelection(
+                locationId,
+                false,
+                prefs.manualLatitude,
+                prefs.manualLongitude,
+                prefs.manualLocationName
+            )
+        }
+    }
+
+    fun switchManualLocation() {
+        viewModelScope.launch {
+            val prefs = settingsDataStore.userPreferencesFlow.first()
+            settingsDataStore.updateLocationSelection(
+                0,
+                true,
+                prefs.manualLatitude,
+                prefs.manualLongitude,
+                prefs.manualLocationName
+            )
         }
     }
 

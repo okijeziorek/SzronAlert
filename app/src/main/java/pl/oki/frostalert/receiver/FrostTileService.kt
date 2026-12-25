@@ -7,8 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import pl.oki.frostalert.data.local.FrostDatabase
 import pl.oki.frostalert.data.local.SettingsDataStore
 import pl.oki.frostalert.data.remote.OpenMeteoApi
+import pl.oki.frostalert.data.repository.LocationRepository
 import pl.oki.frostalert.utils.AppResult
 import pl.oki.frostalert.utils.WeatherCalculations
 import pl.oki.frostalert.R
@@ -33,9 +35,24 @@ class FrostTileService : TileService() {
             try {
                 val settingsDataStore = SettingsDataStore(applicationContext)
                 val prefs = settingsDataStore.userPreferencesFlow.first()
-                
-                val weatherResult = OpenMeteoApi.getWeather(prefs.manualLatitude, prefs.manualLongitude)
-                
+                val database = FrostDatabase.getDatabase(applicationContext)
+                val locationRepository = LocationRepository(
+                    applicationContext,
+                    settingsDataStore,
+                    database.savedLocationDao()
+                )
+                val location = locationRepository.getEffectiveLocation()
+                if (location == null) {
+                    launch(Dispatchers.Main) {
+                        tile.label = getString(R.string.tile_error)
+                        tile.state = Tile.STATE_UNAVAILABLE
+                        tile.updateTile()
+                    }
+                    return@launch
+                }
+
+                val weatherResult = OpenMeteoApi.getWeather(location.latitude, location.longitude)
+
                 launch(Dispatchers.Main) {
                     when (weatherResult) {
                         is AppResult.Success -> {
