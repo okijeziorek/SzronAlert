@@ -103,41 +103,39 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                             .userPreferencesFlow.first()
 
                         val weatherResult = pl.oki.frostalert.data.remote.OpenMeteoApi.getWeather(lat, lon)
-                        var minTemp = 0.0
-                        var hasRisk = false
-                        var riskLevel = 0.0
-                        var locationName: String? = null
 
                         if (weatherResult is pl.oki.frostalert.utils.AppResult.Success) {
                             val weather = weatherResult.data
-                            minTemp = pl.oki.frostalert.utils.WeatherCalculations.getNightMinTemp(weather.hourly)
-                            hasRisk = pl.oki.frostalert.utils.WeatherCalculations.hasFrostRisk(
-                                temp = minTemp,
-                                humidity = weather.current.humidity,
-                                precip = weather.current.precipitation,
-                                weatherCode = weather.current.weatherCode,
+                            val nightRisk = pl.oki.frostalert.utils.WeatherCalculations.evaluateNightFrostRisk(
+                                hourly = weather.hourly,
                                 tempThreshold = if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
                                 humidityThreshold = prefs.humidityThreshold.toDouble(),
                                 precipitationThreshold = prefs.precipitationThreshold,
                                 sensitivity = prefs.sensitivity,
-                                windSpeed = weather.current.windSpeed,
                                 appMode = prefs.appMode
+                            ) ?: run {
+                                Log.w(TAG, "No complete hourly weather data for geofence night risk")
+                                return@launch
+                            }
+                            val riskLevel = pl.oki.frostalert.utils.WeatherCalculations.calculateRiskLevel(
+                                nightRisk.hasRisk,
+                                nightRisk.minTemp
                             )
-                            riskLevel = pl.oki.frostalert.utils.WeatherCalculations.calculateRiskLevel(hasRisk, minTemp)
-                            locationName = "${"%.2f".format(lat)}, ${"%.2f".format(lon)}"
+                            val locationName = "${"%.2f".format(lat)}, ${"%.2f".format(lon)}"
+                            val record = GeofenceRecord(
+                                timestamp = System.currentTimeMillis(),
+                                latitude = lat,
+                                longitude = lon,
+                                direction = parsed.direction,
+                                minTemp = nightRisk.minTemp,
+                                hasRisk = nightRisk.hasRisk,
+                                riskLevel = riskLevel,
+                                locationName = locationName
+                            )
+                            geofenceDao.insert(record)
+                        } else if (weatherResult is pl.oki.frostalert.utils.AppResult.Error) {
+                            Log.w(TAG, "Geofence weather fetch failed: ${weatherResult.error.message}")
                         }
-
-                        val record = GeofenceRecord(
-                            timestamp = System.currentTimeMillis(),
-                            latitude = lat,
-                            longitude = lon,
-                            direction = parsed.direction,
-                            minTemp = minTemp,
-                            hasRisk = hasRisk,
-                            riskLevel = riskLevel,
-                            locationName = locationName
-                        )
-                        geofenceDao.insert(record)
                     } catch (e: Exception) {
                         Log.w(TAG, "DB insert failed: ${e.message}")
                     } finally {

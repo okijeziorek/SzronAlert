@@ -34,6 +34,7 @@ sealed class HomeUiState {
         val hasFrostRisk: Boolean,
         val frostProbability: Int,
         val warningMessage: String,
+        val nightWindSpeed: Double,
         val appMode: Int,
         val useFahrenheit: Boolean,
         val showCalibrationDialog: Boolean = false,
@@ -110,48 +111,45 @@ class HomeViewModel @Inject constructor(
         if (weather == null) {
             if (refreshing) HomeUiState.Loading else HomeUiState.Error(context.getString(R.string.home_pull_to_refresh))
         } else {
-            val minTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-            val hasRisk = WeatherCalculations.hasFrostRisk(
-                minTemp, weather.current.humidity, weather.current.precipitation, 
-                weather.current.weatherCode, 
-                if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
-                if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
-                if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
+            val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+                hourly = weather.hourly,
+                tempThreshold = if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
+                humidityThreshold = if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
+                precipitationThreshold = if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
                 sensitivity = prefs.sensitivity,
-                windSpeed = weather.current.windSpeed,
                 appMode = prefs.appMode
             )
-
-            val warningMessage = WeatherCalculations.getWarningMessage(
-                context,
-                minTemp, weather.current.humidity, weather.current.precipitation,
-                weather.current.weatherCode,
-                if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
-                if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
-                if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
-                sensitivity = prefs.sensitivity,
-                windSpeed = weather.current.windSpeed,
-                appMode = prefs.appMode,
-                useFahrenheit = prefs.useFahrenheit
-            )
-
-            val frostProbability = WeatherCalculations.calculateFrostProbability(
-                minTemp, weather.current.humidity, weather.current.precipitation,
-                weather.current.weatherCode,
-                if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
-                if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
-                if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
-                sensitivity = prefs.sensitivity,
-                windSpeed = weather.current.windSpeed,
-                appMode = prefs.appMode
-            )
-
-            HomeUiState.Success(
-                weather, minTemp, hasRisk, frostProbability, warningMessage, prefs.appMode, prefs.useFahrenheit,
-                showCalibrationDialog = showDialog,
-                isFromCache = cacheTs != null,
-                cacheTimestamp = cacheTs
-            )
+            if (nightRisk == null) {
+                HomeUiState.Error(context.getString(R.string.home_pull_to_refresh))
+            } else {
+                val warningMessage = WeatherCalculations.getWarningMessage(
+                    context,
+                    nightRisk.temperature,
+                    nightRisk.humidity,
+                    nightRisk.precipitation,
+                    nightRisk.weatherCode,
+                    if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
+                    if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
+                    if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
+                    sensitivity = prefs.sensitivity,
+                    windSpeed = nightRisk.windSpeed,
+                    appMode = prefs.appMode,
+                    useFahrenheit = prefs.useFahrenheit
+                )
+                HomeUiState.Success(
+                    weather,
+                    nightRisk.minTemp,
+                    nightRisk.hasRisk,
+                    nightRisk.frostProbability,
+                    warningMessage,
+                    nightRisk.windSpeed,
+                    prefs.appMode,
+                    prefs.useFahrenheit,
+                    showCalibrationDialog = showDialog,
+                    isFromCache = cacheTs != null,
+                    cacheTimestamp = cacheTs
+                )
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState.Loading)
 
@@ -198,33 +196,25 @@ class HomeViewModel @Inject constructor(
                     
                     // Compute risk once for DB record; the UI recalculates reactively
                     // through the `uiState` combine whenever preferences or weather change.
-                    val minTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-                    val frostProbability = WeatherCalculations.calculateFrostProbability(
-                        minTemp, weather.current.humidity, weather.current.precipitation,
-                        weather.current.weatherCode,
-                        if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
-                        if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
-                        if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
+                    val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+                        hourly = weather.hourly,
+                        tempThreshold = if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
+                        humidityThreshold = if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
+                        precipitationThreshold = if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
                         sensitivity = prefs.sensitivity,
-                        windSpeed = weather.current.windSpeed,
                         appMode = prefs.appMode
                     )
-                    val hasRisk = WeatherCalculations.hasFrostRisk(
-                        minTemp, weather.current.humidity, weather.current.precipitation,
-                        weather.current.weatherCode,
-                        if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
-                        if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
-                        if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
-                        sensitivity = prefs.sensitivity,
-                        windSpeed = weather.current.windSpeed,
-                        appMode = prefs.appMode
-                    )
+                    if (nightRisk == null) {
+                        Log.w(TAG, "No complete hourly weather data for the night window; skipping history record")
+                        _isRefreshing.value = false
+                        return@launch
+                    }
                     
                     temperatureDao.insert(TemperatureRecord(
                         timestamp = System.currentTimeMillis(),
-                        minTemp = minTemp,
-                        hasRisk = hasRisk,
-                        frostProbability = frostProbability
+                        minTemp = nightRisk.minTemp,
+                        hasRisk = nightRisk.hasRisk,
+                        frostProbability = nightRisk.frostProbability
                     ))
                     // Update both widgets atomically via WidgetSyncHelper
                     WidgetSyncHelper.updateAll(context)
@@ -244,7 +234,7 @@ class HomeViewModel @Inject constructor(
                             _yearAgoData.value = HistoricalComparisonData(
                                 hadFrost = bestRecord.hasRisk,
                                 minTemp = bestRecord.minTemp,
-                                tempDifference = minTemp - bestRecord.minTemp
+                                tempDifference = nightRisk.minTemp - bestRecord.minTemp
                             )
                         }
                     } catch (e: Exception) {

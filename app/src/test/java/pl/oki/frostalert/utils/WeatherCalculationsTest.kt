@@ -91,7 +91,71 @@ class WeatherCalculationsTest {
         )
         
         val minTemp = WeatherCalculations.getNightMinTemp(hourly, baseDate.time)
-        assertEquals(-4.0, minTemp, 0.1)
+        assertEquals(-4.0, minTemp!!, 0.1)
+    }
+
+    @Test
+    fun `night risk uses calm night forecast instead of windy afternoon conditions`() {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+        val referenceTime = sdf.parse("2024-01-01T15:00")!!.time
+        val hourly = HourlyForecast(
+            time = listOf("2024-01-01T15:00", "2024-01-01T20:00", "2024-01-02T03:00"),
+            temperature = listOf(8.0, 0.0, -1.0),
+            humidity = listOf(45.0, 90.0, 92.0),
+            precipitation = listOf(0.0, 0.0, 0.0),
+            weatherCode = listOf(3, 0, 0),
+            windSpeed = listOf(18.0, 2.0, 1.0)
+        )
+
+        val risk = WeatherCalculations.evaluateNightFrostRisk(
+            hourly = hourly,
+            tempThreshold = 1.0,
+            humidityThreshold = 75.0,
+            precipitationThreshold = 0.2,
+            referenceTime = referenceTime
+        )
+
+        assertNotNull(risk)
+        assertTrue(risk!!.hasRisk)
+        assertEquals(-1.0, risk.minTemp, 0.01)
+        assertTrue(risk.windSpeed <= 2.0)
+        val highestHourlyProbability = maxOf(
+            WeatherCalculations.calculateFrostProbability(
+                temp = 0.0,
+                humidity = 90.0,
+                precip = 0.0,
+                weatherCode = 0,
+                tempThreshold = 1.0,
+                humidityThreshold = 75.0,
+                precipitationThreshold = 0.2,
+                windSpeed = 2.0
+            ),
+            WeatherCalculations.calculateFrostProbability(
+                temp = -1.0,
+                humidity = 92.0,
+                precip = 0.0,
+                weatherCode = 0,
+                tempThreshold = 1.0,
+                humidityThreshold = 75.0,
+                precipitationThreshold = 0.2,
+                windSpeed = 1.0
+            )
+        )
+        assertEquals(highestHourlyProbability, risk.frostProbability)
+    }
+
+    @Test
+    fun `getNightMinTemp returns null when forecast has no night temperatures`() {
+        val hourly = HourlyForecast(
+            time = listOf("2024-01-01T10:00"),
+            temperature = listOf(0.0),
+            humidity = listOf(80.0),
+            precipitation = listOf(0.0),
+            weatherCode = listOf(0),
+            windSpeed = listOf(0.0)
+        )
+
+        assertNull(WeatherCalculations.getNightMinTemp(hourly, 0L))
     }
 
     @Test

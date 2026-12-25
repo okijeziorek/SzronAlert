@@ -123,39 +123,24 @@ class FrostCheckWorker @AssistedInject constructor(
                 }
                 is AppResult.Success -> {
                     val weather = weatherResult.data
-                    val minTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-
-                    val hasRisk = WeatherCalculations.hasFrostRisk(
-                        temp = minTemp,
-                        humidity = weather.current.humidity,
-                        precip = weather.current.precipitation,
-                        weatherCode = weather.current.weatherCode,
+                    val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+                        hourly = weather.hourly,
                         tempThreshold = tempThreshold,
                         humidityThreshold = humidityThreshold,
                         precipitationThreshold = precipitationThreshold,
                         sensitivity = sensitivity,
-                        windSpeed = weather.current.windSpeed,
                         appMode = appMode
                     )
-
-                    val frostProbability = WeatherCalculations.calculateFrostProbability(
-                        temp = minTemp,
-                        humidity = weather.current.humidity,
-                        precip = weather.current.precipitation,
-                        weatherCode = weather.current.weatherCode,
-                        tempThreshold = tempThreshold,
-                        humidityThreshold = humidityThreshold,
-                        precipitationThreshold = precipitationThreshold,
-                        sensitivity = sensitivity,
-                        windSpeed = weather.current.windSpeed,
-                        appMode = appMode
-                    )
+                    if (nightRisk == null) {
+                        Log.w(TAG, "No complete hourly weather data for the night window; retrying")
+                        return Result.retry()
+                    }
 
                     val record = TemperatureRecord(
                         timestamp = System.currentTimeMillis(),
-                        minTemp = minTemp,
-                        hasRisk = hasRisk,
-                        frostProbability = frostProbability
+                        minTemp = nightRisk.minTemp,
+                        hasRisk = nightRisk.hasRisk,
+                        frostProbability = nightRisk.frostProbability
                     )
                     temperatureDao.insert(record)
 

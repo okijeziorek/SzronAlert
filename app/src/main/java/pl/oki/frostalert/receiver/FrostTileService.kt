@@ -40,22 +40,21 @@ class FrostTileService : TileService() {
                     when (weatherResult) {
                         is AppResult.Success -> {
                             val weather = weatherResult.data
-                            val minTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-                            
-                            val hasRisk = WeatherCalculations.hasFrostRisk(
-                                temp = minTemp, 
-                                humidity = weather.current.humidity, 
-                                precip = weather.current.precipitation, 
-                                weatherCode = weather.current.weatherCode, 
+                            val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+                                hourly = weather.hourly,
                                 tempThreshold = if (prefs.isAutoModeEnabled) 1.0 else prefs.tempThreshold,
                                 humidityThreshold = if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble(),
                                 precipitationThreshold = if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold,
                                 sensitivity = prefs.sensitivity,
-                                windSpeed = weather.current.windSpeed
+                                appMode = prefs.appMode
                             )
-
-                            tile.label = if (hasRisk) getString(R.string.tile_risk_yes) else getString(R.string.tile_risk_no)
-                            tile.state = if (hasRisk) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                            if (nightRisk == null) {
+                                tile.label = getString(R.string.tile_error_network)
+                                tile.state = Tile.STATE_UNAVAILABLE
+                            } else {
+                                tile.label = if (nightRisk.hasRisk) getString(R.string.tile_risk_yes) else getString(R.string.tile_risk_no)
+                                tile.state = if (nightRisk.hasRisk) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                            }
                         }
                         is AppResult.Error -> {
                             tile.label = getString(R.string.tile_error_network)

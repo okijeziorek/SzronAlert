@@ -6,7 +6,7 @@
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-purple)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-blue)](https://developer.android.com/jetpack/compose)
 [![API](https://img.shields.io/badge/Weather%20API-Open--Meteo%20(free)-orange)](https://open-meteo.com)
-[![Version](https://img.shields.io/badge/Version-1.3-lightgrey)](https://github.com/okijeziorek/SzronAlert)
+[![Version](https://img.shields.io/badge/Version-1.4-lightgrey)](https://github.com/okijeziorek/SzronAlert)
 [![DB](https://img.shields.io/badge/Room%20DB-v8-blue)](https://developer.android.com/training/data-storage/room)
 
 ---

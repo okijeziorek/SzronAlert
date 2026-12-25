@@ -129,44 +129,38 @@ class MorningBriefWorker @AssistedInject constructor(
                 val humidityThreshold = if (prefs.isAutoModeEnabled) 75.0 else prefs.humidityThreshold.toDouble()
                 val precipThreshold = if (prefs.isAutoModeEnabled) 0.2 else prefs.precipitationThreshold
 
-                val minTemp = WeatherCalculations.getNightMinTemp(weather.hourly)
-                val hasRisk = WeatherCalculations.hasFrostRisk(
-                    temp = minTemp,
-                    humidity = weather.current.humidity,
-                    precip = weather.current.precipitation,
-                    weatherCode = weather.current.weatherCode,
+                val nightRisk = WeatherCalculations.evaluateNightFrostRisk(
+                    hourly = weather.hourly,
                     tempThreshold = tempThreshold,
                     humidityThreshold = humidityThreshold,
                     precipitationThreshold = precipThreshold,
                     sensitivity = prefs.sensitivity,
-                    windSpeed = weather.current.windSpeed,
                     appMode = prefs.appMode
                 )
-                val frostProbability = WeatherCalculations.calculateFrostProbability(
-                    temp = minTemp,
-                    humidity = weather.current.humidity,
-                    precip = weather.current.precipitation,
-                    weatherCode = weather.current.weatherCode,
-                    tempThreshold = tempThreshold,
-                    humidityThreshold = humidityThreshold,
-                    precipitationThreshold = precipThreshold,
-                    sensitivity = prefs.sensitivity,
-                    windSpeed = weather.current.windSpeed,
-                    appMode = prefs.appMode
-                )
+                if (nightRisk == null) {
+                    val msg = "No complete hourly weather data for the night window"
+                    Log.w(TAG, "$msg (attempt ${runAttemptCount + 1}/$MAX_RETRIES)")
+                    return if (runAttemptCount < MAX_RETRIES) {
+                        AppTelemetry.recordMorningBriefRetry(applicationContext, msg)
+                        Result.retry()
+                    } else {
+                        AppTelemetry.recordMorningBriefFailure(applicationContext, "$msg after $MAX_RETRIES attempts")
+                        Result.failure()
+                    }
+                }
 
                 // Build and send morning brief notification
                 val title = applicationContext.getString(R.string.notification_morning_brief_title)
-                val message = if (hasRisk) {
+                val message = if (nightRisk.hasRisk) {
                     applicationContext.getString(
                         R.string.notification_morning_brief_risk_message,
-                        minTemp,
-                        frostProbability
+                        nightRisk.minTemp,
+                        nightRisk.frostProbability
                     )
                 } else {
                     applicationContext.getString(
                         R.string.notification_morning_brief_no_risk_message,
-                        minTemp
+                        nightRisk.minTemp
                     )
                 }
 
