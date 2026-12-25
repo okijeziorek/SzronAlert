@@ -63,9 +63,10 @@ object AppModule {
     @Singleton
     fun provideLocationRepository(
         @ApplicationContext context: Context,
-        dataStore: SettingsDataStore
+        dataStore: SettingsDataStore,
+        savedLocationDao: pl.oki.frostalert.data.local.SavedLocationDao
     ): LocationRepository {
-        return LocationRepository(context, dataStore)
+        return LocationRepository(context, dataStore, savedLocationDao)
     }
 
     @Provides

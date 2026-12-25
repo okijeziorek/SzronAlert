@@ -1035,8 +1035,6 @@ private fun LocationSelectorRow(
     prefs: UserPreferences
 ) {
     val savedLocations by viewModel.savedLocations.collectAsState()
-    
-    if (savedLocations.isEmpty()) return
 
     LazyRow(
         modifier = Modifier
@@ -1046,7 +1044,7 @@ private fun LocationSelectorRow(
     ) {
         item {
             FilterChip(
-                selected = prefs.activeLocationId == 0,
+                selected = prefs.activeLocationId == 0 && !prefs.isManualLocationEnabled,
                 onClick = { viewModel.switchLocation(0) },
                 label = {
                     Text(
@@ -1064,6 +1062,28 @@ private fun LocationSelectorRow(
                     )
                 }
             )
+        }
+        if (prefs.isManualLocationEnabled) {
+            item {
+                FilterChip(
+                    selected = prefs.activeLocationId == 0 && prefs.isManualLocationEnabled,
+                    onClick = { viewModel.switchManualLocation() },
+                    label = {
+                        Text(
+                            text = prefs.manualLocationName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.EditLocationAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
         }
         items(savedLocations.size) { index ->
             val loc = savedLocations[index]

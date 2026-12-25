@@ -76,7 +76,7 @@ fun DebugScreen(
     val settingsDataStore = SettingsDataStore(context)
 
     // dodatkowe repo/registrar
-    val locationRepo = remember { LocationRepository(context, settingsDataStore) }
+    val locationRepo = remember { LocationRepository(context, settingsDataStore, db.savedLocationDao()) }
     val geofenceRegistrarRef = remember { mutableStateOf<GeofenceRegistrar?>(null) }
     var geofenceRunning by remember { mutableStateOf(false) }
 

@@ -1,6 +1,13 @@
 package pl.oki.frostalert.ui.screens
 
 import android.app.Activity
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.Uri
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
@@ -13,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,12 +37,17 @@ import pl.oki.frostalert.utils.LocaleHelper
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.nativead.NativeAd
 import com.google.android.gms.ads.nativead.NativeAdView
 import pl.oki.frostalert.R
+import pl.oki.frostalert.data.local.UserPreferences
 import pl.oki.frostalert.receiver.CarModeReceiver
 import java.util.Locale
 
@@ -60,6 +73,339 @@ fun SettingsScreen(
             isPurchasing = false
             android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_LONG).show()
             viewModel.clearPurchaseError()
+        }
+    }
+
+    @Composable
+    fun LocationSettingsSection(
+        viewModel: SettingsViewModel,
+        prefs: UserPreferences
+    ) {
+        val context = LocalContext.current
+        val savedLocations by viewModel.savedLocations.collectAsState()
+        val gpsLocationStatus by viewModel.gpsLocationStatus.collectAsState()
+        var locationPermissionGranted by remember {
+            mutableStateOf(hasLocationPermission(context))
+        }
+        var locationServicesEnabled by remember {
+            mutableStateOf(areLocationServicesEnabled(context))
+        }
+        var permissionRequested by rememberSaveable { mutableStateOf(false) }
+
+        var nameText by remember(prefs.manualLocationName) {
+            mutableStateOf(prefs.manualLocationName)
+        }
+        var latText by remember(prefs.manualLatitude) {
+            mutableStateOf(prefs.manualLatitude.toString())
+        }
+        var lonText by remember(prefs.manualLongitude) {
+            mutableStateOf(prefs.manualLongitude.toString())
+        }
+
+        val settingsLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) {
+            locationPermissionGranted = hasLocationPermission(context)
+            locationServicesEnabled = areLocationServicesEnabled(context)
+            if (locationPermissionGranted && locationServicesEnabled) {
+                viewModel.selectGpsLocation()
+                viewModel.refreshGpsLocation()
+            }
+        }
+        val permissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) {
+            locationPermissionGranted = hasLocationPermission(context)
+            locationServicesEnabled = areLocationServicesEnabled(context)
+            permissionRequested = true
+            if (locationPermissionGranted && locationServicesEnabled) {
+                viewModel.selectGpsLocation()
+                viewModel.refreshGpsLocation()
+            }
+        }
+
+        val activity = context as? Activity
+        val shouldShowPermissionRationale = activity?.let {
+            ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_FINE_LOCATION) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } == true
+        val permissionPermanentlyDenied =
+            permissionRequested && !locationPermissionGranted && !shouldShowPermissionRationale
+
+        fun activateGps() {
+            when {
+                !locationPermissionGranted -> {
+                    permissionRequested = true
+                    if (permissionPermanentlyDenied) {
+                        settingsLauncher.launch(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    } else {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                }
+                !locationServicesEnabled -> settingsLauncher.launch(
+                    Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                )
+                else -> {
+                    viewModel.selectGpsLocation()
+                    viewModel.refreshGpsLocation()
+                }
+            }
+        }
+
+        val gpsSelected = prefs.activeLocationId == 0 && !prefs.isManualLocationEnabled
+        val gpsStatusText = when {
+            !locationPermissionGranted -> stringResource(R.string.location_permission_needed)
+            !locationServicesEnabled -> stringResource(R.string.location_services_disabled)
+            gpsLocationStatus is GpsLocationStatus.Loading -> stringResource(R.string.location_gps_loading)
+            gpsLocationStatus is GpsLocationStatus.Available -> {
+                val position = gpsLocationStatus as GpsLocationStatus.Available
+                stringResource(
+                    R.string.location_gps_found,
+                    position.latitude,
+                    position.longitude
+                )
+            }
+            gpsLocationStatus is GpsLocationStatus.Unavailable -> stringResource(R.string.location_gps_unavailable)
+            else -> stringResource(R.string.location_gps_ready)
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = ::activateGps),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = gpsSelected, onClick = ::activateGps)
+                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                        Text(
+                            text = stringResource(R.string.location_gps_auto),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = gpsStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (locationPermissionGranted && locationServicesEnabled)
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (gpsLocationStatus is GpsLocationStatus.Loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp).padding(end = 4.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = ::activateGps) {
+                        Text(
+                            when {
+                                !locationPermissionGranted && permissionPermanentlyDenied ->
+                                    stringResource(R.string.location_open_app_settings)
+                                !locationPermissionGranted -> stringResource(R.string.location_allow_permission)
+                                !locationServicesEnabled -> stringResource(R.string.location_open_device_settings)
+                                else -> stringResource(R.string.location_refresh_gps)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.updateManualLocation(
+                            true,
+                            prefs.manualLatitude,
+                            prefs.manualLongitude,
+                            prefs.manualLocationName
+                        )
+                    }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = prefs.activeLocationId == 0 && prefs.isManualLocationEnabled,
+                    onClick = {
+                        viewModel.updateManualLocation(
+                            true,
+                            prefs.manualLatitude,
+                            prefs.manualLongitude,
+                            prefs.manualLocationName
+                        )
+                    }
+                )
+                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(
+                        text = stringResource(R.string.location_manual_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = stringResource(R.string.location_manual_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (prefs.isManualLocationEnabled && prefs.activeLocationId == 0) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = nameText,
+                onValueChange = { nameText = it },
+                label = { Text(stringResource(R.string.location_name_label)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = nameText.isBlank(),
+                supportingText = if (nameText.isBlank()) {
+                    { Text(stringResource(R.string.location_name_required)) }
+                } else {
+                    null
+                }
+            )
+            val latitude = parseCoordinate(latText)
+            val longitude = parseCoordinate(lonText)
+            val latitudeError = when {
+                latitude == null -> stringResource(R.string.location_input_error)
+                latitude !in -90.0..90.0 -> stringResource(R.string.location_lat_range_error)
+                else -> null
+            }
+            val longitudeError = when {
+                longitude == null -> stringResource(R.string.location_input_error)
+                longitude !in -180.0..180.0 -> stringResource(R.string.location_lon_range_error)
+                else -> null
+            }
+            val nameError = nameText.isBlank()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = latText,
+                    onValueChange = { latText = it },
+                    label = { Text(stringResource(R.string.location_lat_label)) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    isError = latitudeError != null,
+                    supportingText = latitudeError?.let { { Text(it) } }
+                )
+                OutlinedTextField(
+                    value = lonText,
+                    onValueChange = { lonText = it },
+                    label = { Text(stringResource(R.string.location_lon_label)) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    isError = longitudeError != null,
+                    supportingText = longitudeError?.let { { Text(it) } }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Button(
+                    onClick = {
+                        val lat = latitude ?: return@Button
+                        val lon = longitude ?: return@Button
+                        viewModel.updateManualLocation(true, lat, lon, nameText.trim())
+                    },
+                    enabled = latitudeError == null && longitudeError == null && !nameError
+                ) {
+                    Text(stringResource(R.string.save_location))
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    val lat = latitude ?: return@OutlinedButton
+                    val lon = longitude ?: return@OutlinedButton
+                    viewModel.saveCurrentLocation(nameText.trim(), lat, lon)
+                },
+                modifier = Modifier.align(Alignment.End),
+                enabled = latitudeError == null && longitudeError == null && !nameError
+            ) {
+                Text(stringResource(R.string.location_save_as_separate))
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.location_saved_locations_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(4.dp))
+        if (savedLocations.isEmpty()) {
+            Text(
+                text = stringResource(R.string.location_saved_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            savedLocations.forEach { location ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.selectSavedLocation(location) }
+                            .padding(start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = prefs.activeLocationId == location.id,
+                            onClick = { viewModel.selectSavedLocation(location) }
+                        )
+                        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(
+                                text = location.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    "%.4f, %.4f",
+                                    location.latitude,
+                                    location.longitude
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { viewModel.deleteSavedLocation(location) }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = stringResource(R.string.location_delete),
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -92,15 +438,6 @@ fun SettingsScreen(
         }
     } else {
         val prefs = userPreferences!!
-
-        // Stan dla pól tekstowych lokalizacji
-        var latText by remember(prefs.manualLatitude) { mutableStateOf(prefs.manualLatitude.toString()) }
-        var lonText by remember(prefs.manualLongitude) { mutableStateOf(prefs.manualLongitude.toString()) }
-        var nameText by remember(prefs.manualLocationName) { mutableStateOf(prefs.manualLocationName) }
-
-        // Stan dla błędów validacji
-        var latError by remember { mutableStateOf<String?>(null) }
-        var lonError by remember { mutableStateOf<String?>(null) }
 
         if (!isPro) {
             val adLoader = remember(context) {
@@ -188,19 +525,9 @@ fun SettingsScreen(
                 )
 
                 SectionTitle(stringResource(R.string.section_location))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SingleLineText(text = stringResource(R.string.manual_location_toggle), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = prefs.isManualLocationEnabled,
-                        onCheckedChange = { viewModel.updateManualLocation(it, prefs.manualLatitude, prefs.manualLongitude, prefs.manualLocationName) }
-                    )
-                }
+                LocationSettingsSection(viewModel, prefs)
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 var showGeofenceHistory by remember { mutableStateOf(false) }
                 Button(onClick = { showGeofenceHistory = true }, modifier = Modifier.fillMaxWidth()) {
                     SingleLineText(text = stringResource(R.string.geofence_history_title), style = MaterialTheme.typography.bodyLarge)
@@ -210,109 +537,6 @@ fun SettingsScreen(
                     Dialog(onDismissRequest = { showGeofenceHistory = false }) {
                         Surface(modifier = Modifier.fillMaxSize()) {
                             GeofenceHistoryScreen()
-                        }
-                    }
-                }
-                if (prefs.isManualLocationEnabled) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = nameText,
-                        onValueChange = { nameText = it },
-                        label = { Text(stringResource(R.string.location_name_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = latText,
-                            onValueChange = {
-                                latText = it
-                                val latValue = it.toDoubleOrNull()
-                                latError = when {
-                                    latValue == null -> context.getString(R.string.location_input_error)
-                                    latValue < -90.0 || latValue > 90.0 -> context.getString(R.string.location_lat_range_error)
-                                    else -> null
-                                }
-                            },
-                            label = { Text(stringResource(R.string.location_lat_label)) },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            isError = latError != null
-                        )
-                        OutlinedTextField(
-                            value = lonText,
-                            onValueChange = {
-                                lonText = it
-                                val lonValue = it.toDoubleOrNull()
-                                lonError = when {
-                                    lonValue == null -> context.getString(R.string.location_input_error)
-                                    lonValue < -180.0 || lonValue > 180.0 -> context.getString(R.string.location_lon_range_error)
-                                    else -> null
-                                }
-                            },
-                            label = { Text(stringResource(R.string.location_lon_label)) },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            isError = lonError != null
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val lat = latText.toDoubleOrNull() ?: 52.2297
-                            val lon = lonText.toDoubleOrNull() ?: 21.0122
-                            viewModel.updateManualLocation(true, lat, lon, nameText)
-                        },
-                        modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-                        enabled = latError == null && lonError == null
-                    ) { SingleLineText(text = stringResource(R.string.save_location), style = MaterialTheme.typography.bodyLarge) }
-
-                    // Save as separate location button
-                    if (latError == null && lonError == null) {
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedButton(
-                            onClick = {
-                                val lat = latText.toDoubleOrNull() ?: 52.2297
-                                val lon = lonText.toDoubleOrNull() ?: 21.0122
-                                viewModel.saveCurrentLocation(nameText, lat, lon)
-                            },
-                            modifier = Modifier.align(Alignment.End)
-                        ) { SingleLineText(text = stringResource(R.string.location_save_as_separate), style = MaterialTheme.typography.bodyLarge) }
-                    }
-                } else {
-                    Text(stringResource(R.string.location_gps_auto), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-
-                // Saved locations list
-                val savedLocations by viewModel.savedLocations.collectAsState()
-                if (savedLocations.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.location_saved_locations_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    savedLocations.forEach { location ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                SingleLineText(text = location.name, style = MaterialTheme.typography.bodyMedium)
-                                SingleLineText(
-                                    text = "${String.format(Locale.US, "%.4f", location.latitude)}, ${String.format(Locale.US, "%.4f", location.longitude)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier
-                                )
-                            }
-                            IconButton(onClick = { viewModel.deleteSavedLocation(location) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.location_delete),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
                         }
                     }
                 }
@@ -968,5 +1192,24 @@ private fun SettingSlider(label: String, value: Float, onValueChange: (Float) ->
             )
         }
         Slider(value = value, onValueChange = onValueChange, valueRange = range, steps = steps, enabled = enabled)
+    }
+}
+
+private fun parseCoordinate(value: String): Double? =
+    value.trim().replace(',', '.').toDoubleOrNull()
+
+private fun hasLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+
+private fun areLocationServicesEnabled(context: Context): Boolean {
+    val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        locationManager.isLocationEnabled
+    } else {
+        locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
     }
 }

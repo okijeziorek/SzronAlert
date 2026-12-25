@@ -14,12 +14,12 @@ class SettingsViewModelFactory(private val context: Context) : ViewModelProvider
         if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
             val settingsDataStore = SettingsDataStore(context)
             val settingsRepository = SettingsRepositoryImpl(settingsDataStore)
-            val locationRepo = LocationRepository(context, settingsDataStore)
+            val database = pl.oki.frostalert.data.local.FrostDatabase.getDatabase(context)
+            val savedLocationDao = database.savedLocationDao()
+            val locationRepo = LocationRepository(context, settingsDataStore, savedLocationDao)
             val geofenceRegistrar: pl.oki.frostalert.geofence.GeofenceRegistrarContract = pl.oki.frostalert.geofence.GeofenceRegistrar(context, settingsDataStore, locationRepo)
             val securityManager = SecurityManager(context)
             val billingManager = BillingClientWrapper(context, securityManager)
-            val database = pl.oki.frostalert.data.local.FrostDatabase.getDatabase(context)
-            val savedLocationDao = database.savedLocationDao()
             @Suppress("UNCHECKED_CAST")
             return SettingsViewModel(settingsRepository, geofenceRegistrar, locationRepo, billingManager, savedLocationDao, settingsDataStore) as T
         }

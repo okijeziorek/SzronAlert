@@ -287,8 +287,25 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun updateManualLocation(isEnabled: Boolean, lat: Double, lon: Double, name: String) {
+        updateLocationSelection(
+            activeLocationId = 0,
+            isManualLocationEnabled = isEnabled,
+            lat = lat,
+            lon = lon,
+            name = name
+        )
+    }
+
+    suspend fun updateLocationSelection(
+        activeLocationId: Int,
+        isManualLocationEnabled: Boolean,
+        lat: Double,
+        lon: Double,
+        name: String
+    ) {
         context.dataStore.edit { settings ->
-            settings[Keys.IS_MANUAL_LOCATION_ENABLED] = isEnabled
+            settings[Keys.ACTIVE_LOCATION_ID] = activeLocationId
+            settings[Keys.IS_MANUAL_LOCATION_ENABLED] = isManualLocationEnabled
             settings[Keys.MANUAL_LATITUDE] = lat.coerceIn(-90.0, 90.0)
             settings[Keys.MANUAL_LONGITUDE] = lon.coerceIn(-180.0, 180.0)
             settings[Keys.MANUAL_LOCATION_NAME] = name

@@ -25,6 +25,7 @@ interface SettingsRepository {
     suspend fun updateCarModeHour(hour: Int)
     suspend fun updateTheme(value: Int)
     suspend fun updateManualLocation(isEnabled: Boolean, lat: Double, lon: Double, name: String)
+    suspend fun updateLocationSelection(activeLocationId: Int, isManualLocationEnabled: Boolean, lat: Double, lon: Double, name: String)
     suspend fun setOnboardingCompleted(isCompleted: Boolean)
     suspend fun updateUseFahrenheit(useFahrenheit: Boolean)
     suspend fun updateGeofencingEnabled(isEnabled: Boolean)
@@ -125,6 +126,22 @@ class SettingsRepositoryImpl(private val settingsDataStore: SettingsDataStore) :
 
     override suspend fun updateManualLocation(isEnabled: Boolean, lat: Double, lon: Double, name: String) {
         settingsDataStore.updateManualLocation(isEnabled, lat, lon, name)
+    }
+
+    override suspend fun updateLocationSelection(
+        activeLocationId: Int,
+        isManualLocationEnabled: Boolean,
+        lat: Double,
+        lon: Double,
+        name: String
+    ) {
+        settingsDataStore.updateLocationSelection(
+            activeLocationId,
+            isManualLocationEnabled,
+            lat,
+            lon,
+            name
+        )
     }
 
     override suspend fun setOnboardingCompleted(isCompleted: Boolean) {

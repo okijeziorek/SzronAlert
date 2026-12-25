@@ -372,11 +372,9 @@ fun TrendNightsDetail(stats: TrendCalculations.WeeklyTrendStats) {
 @Composable
 fun FutureTrendSection(
     trendViewModel: TrendViewModel,
-    futureTrendState: FutureTrendUiState,
-    settingsViewModel: SettingsViewModel = hiltViewModel()
+    futureTrendState: FutureTrendUiState
 ) {
     val context = LocalContext.current
-    val userPrefs by settingsViewModel.userPreferences.collectAsState()
 
     Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -389,21 +387,14 @@ fun FutureTrendSection(
             )
             Spacer(Modifier.height(12.dp))
 
-            if (userPrefs != null) {
-                val prefs = userPrefs!!
-                val lat = if (prefs.isManualLocationEnabled) prefs.manualLatitude else 52.2297 // domyślnie Warszawa
-                val lon = if (prefs.isManualLocationEnabled) prefs.manualLongitude else 21.0122
-
-                Button(
-                    onClick = { trendViewModel.loadFutureTrend(lat, lon) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.trend_future_load_button), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = { trendViewModel.loadFutureTrend() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.trend_future_load_button), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
+            Spacer(Modifier.height(12.dp))
             when {
                 futureTrendState.isLoading -> {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -584,11 +575,9 @@ fun TrendScreen(
 
 @Composable
 fun ExtendedForecastSection(
-    viewModel: TrendViewModel,
-    settingsViewModel: SettingsViewModel = hiltViewModel()
+    viewModel: TrendViewModel
 ) {
     val extendedState by viewModel.extendedTrendState.collectAsState()
-    val userPrefs by settingsViewModel.userPreferences.collectAsState()
 
     Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -695,10 +684,7 @@ fun ExtendedForecastSection(
                 else -> {
                     Button(
                         onClick = {
-                            val prefs = userPrefs
-                            val lat = if (prefs != null && prefs.isManualLocationEnabled) prefs.manualLatitude else 52.2297
-                            val lon = if (prefs != null && prefs.isManualLocationEnabled) prefs.manualLongitude else 21.0122
-                            viewModel.loadExtendedForecast(lat, lon)
+                            viewModel.loadExtendedForecast()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -19,6 +20,13 @@ import pl.oki.frostalert.data.repository.SettingsRepository
 import com.android.billingclient.api.ProductDetails
 import javax.inject.Inject
 
+sealed interface GpsLocationStatus {
+    data object Idle : GpsLocationStatus
+    data object Loading : GpsLocationStatus
+    data object Unavailable : GpsLocationStatus
+    data class Available(val latitude: Double, val longitude: Double) : GpsLocationStatus
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
@@ -28,6 +36,9 @@ class SettingsViewModel @Inject constructor(
     private val savedLocationDao: pl.oki.frostalert.data.local.SavedLocationDao,
     private val settingsDataStore: pl.oki.frostalert.data.local.SettingsDataStore
 ) : ViewModel() {
+
+    private val _gpsLocationStatus = MutableStateFlow<GpsLocationStatus>(GpsLocationStatus.Idle)
+    val gpsLocationStatus: StateFlow<GpsLocationStatus> = _gpsLocationStatus
 
     init {
         geofenceRegistrar.start()
@@ -211,8 +222,48 @@ class SettingsViewModel @Inject constructor(
 
     fun updateManualLocation(isEnabled: Boolean, lat: Double, lon: Double, name: String) {
         viewModelScope.launch {
-            settingsRepository.updateManualLocation(isEnabled, lat, lon, name)
+            settingsRepository.updateLocationSelection(0, isEnabled, lat, lon, name)
             registerGeofenceForCurrentSettings()
+        }
+    }
+
+    fun selectGpsLocation() {
+        viewModelScope.launch {
+            val prefs = settingsRepository.userPreferencesFlow.first()
+            settingsRepository.updateLocationSelection(
+                0,
+                false,
+                prefs.manualLatitude,
+                prefs.manualLongitude,
+                prefs.manualLocationName
+            )
+            registerGeofenceForCurrentSettings()
+        }
+    }
+
+    fun selectSavedLocation(location: pl.oki.frostalert.data.local.SavedLocation) {
+        viewModelScope.launch {
+            val prefs = settingsRepository.userPreferencesFlow.first()
+            settingsRepository.updateLocationSelection(
+                location.id,
+                false,
+                prefs.manualLatitude,
+                prefs.manualLongitude,
+                prefs.manualLocationName
+            )
+            registerGeofenceForCurrentSettings()
+        }
+    }
+
+    fun refreshGpsLocation() {
+        viewModelScope.launch {
+            _gpsLocationStatus.value = GpsLocationStatus.Loading
+            val location = locationRepository.getCurrentGpsLocation()
+            _gpsLocationStatus.value = if (location == null) {
+                GpsLocationStatus.Unavailable
+            } else {
+                GpsLocationStatus.Available(location.latitude, location.longitude)
+            }
         }
     }
 
@@ -353,8 +404,14 @@ class SettingsViewModel @Inject constructor(
             savedLocationDao.delete(location)
             // Reset active location if deleted
             val prefs = settingsRepository.userPreferencesFlow.first()
-            if (prefs?.activeLocationId == location.id) {
-                settingsDataStore.updateActiveLocationId(0)
+            if (prefs.activeLocationId == location.id) {
+                settingsDataStore.updateLocationSelection(
+                    0,
+                    false,
+                    prefs.manualLatitude,
+                    prefs.manualLongitude,
+                    prefs.manualLocationName
+                )
             }
         }
     }
